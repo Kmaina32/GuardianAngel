@@ -2,12 +2,13 @@ import admin from "firebase-admin";
 
 // This check is crucial for server-side initialization.
 // The service account key is a JSON file that you download from your Firebase project settings.
-// It should be stored securely as an environment variable.
-if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
-    throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY environment variable is not set. Please add it to your .env file.");
+// It should be stored securely as a base64 encoded environment variable.
+if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY_BASE64) {
+    throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY_BASE64 environment variable is not set. Please add it to your .env file.");
 }
 
-const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+const serviceAccountJson = Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_KEY_BASE64, 'base64').toString('utf-8');
+const serviceAccount = JSON.parse(serviceAccountJson);
 
 if (!admin.apps.length) {
   try {

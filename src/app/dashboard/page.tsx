@@ -60,6 +60,8 @@ export default function DashboardPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const statusRef = useRef<Status>(status);
+  statusRef.current = status;
 
   // Ensure env variables are loaded client-side
   const telegramBotToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
@@ -71,7 +73,7 @@ export default function DashboardPage() {
       router.replace("/");
     }
   }, [user, authLoading, router]);
-
+  
   const stopStreaming = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -92,127 +94,149 @@ export default function DashboardPage() {
       description: "Data collection has been paused.",
     });
   }, [stopStreaming, toast]);
-
-  const captureAndProcess = useCallback(async () => {
-    if (!user) return;
-    const timestamp = Date.now();
-
-    // 1. Get Location
-    let location: { lat: number; lng: number } | null = null;
-    try {
-      const position = await new Promise<GeolocationPosition>(
-        (resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-          });
+  
+  useEffect(() => {
+    const captureAndProcess = async () => {
+        if (statusRef.current !== 'tracking' || !user) {
+             return;
         }
-      );
-      location = {
-        lat: position.coords.latitude,
-        lng: position.coords.longitude,
-      };
-    } catch (err) {
-      console.error("Error getting location:", err);
-       toast({
-        variant: "destructive",
-        title: "Location Error",
-        description: "Could not get location. Please ensure location services are enabled.",
-      });
-      handleStopTracking();
-      return;
-    }
 
-    // 2. Capture Image
-    let imageBlob: Blob | null = null;
-    let imageBlobUrl: string | null = null;
+        const timestamp = Date.now();
 
-    if (
-      videoRef.current &&
-      canvasRef.current &&
-      streamRef.current &&
-      videoRef.current.readyState >= 2
-    ) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext("2d");
-      if (context) {
-        context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-        const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
-        imageBlob = dataURItoBlob(imageDataUrl);
-        imageBlobUrl = URL.createObjectURL(imageBlob);
+        // 1. Get Location
+        let location: { lat: number; lng: number } | null = null;
+        try {
+          const position = await new Promise<GeolocationPosition>(
+            (resolve, reject) => {
+              navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: true,
+              });
+            }
+          );
+          location = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+        } catch (err) {
+          console.error("Error getting location:", err);
+           toast({
+            variant: "destructive",
+            title: "Location Error",
+            description: "Could not get location. Please ensure location services are enabled.",
+          });
+          handleStopTracking();
+          return;
+        }
+
+        // 2. Capture Image
+        let imageBlob: Blob | null = null;
+        let imageBlobUrl: string | null = null;
+
+        if (
+          videoRef.current &&
+          canvasRef.current &&
+          streamRef.current &&
+          videoRef.current.readyState >= 2
+        ) {
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          const context = canvas.getContext("2d");
+          if (context) {
+            context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+            const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+            imageBlob = dataURItoBlob(imageDataUrl);
+            imageBlobUrl = URL.createObjectURL(imageBlob);
+          }
+        }
+
+        // 3. Send data directly to Telegram
+        if (!telegramBotToken || !telegramChatId) {
+            console.error("Telegram credentials not found on client.");
+            toast({
+                variant: "destructive",
+                title: "Configuration Error",
+                description: "Telegram credentials are not configured.",
+            });
+            handleStopTracking();
+            return;
+        }
+
+        try {
+            const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
+            const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
+
+            // Send the text message
+            const messageResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
+            });
+            const messageResult = await messageResponse.json();
+            if (!messageResult.ok) throw new Error(messageResult.description || "Failed to send message");
+
+            // Send the photo if it exists
+            if (imageBlob) {
+                const formData = new FormData();
+                formData.append("chat_id", telegramChatId);
+                formData.append("photo", imageBlob, "photo.jpg");
+                const photoResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
+                    method: "POST",
+                    body: formData,
+                });
+                 const photoResult = await photoResponse.json();
+                 if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
+            }
+            
+            setLastUpdate(prev => {
+                if (prev?.imageBlobUrl) {
+                    URL.revokeObjectURL(prev.imageBlobUrl);
+                }
+                return { lat: location.lat, lng: location.lng, timestamp, imageBlobUrl };
+            });
+
+            toast({
+                title: "Update Sent to Telegram",
+                description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
+            });
+
+        } catch(err: any) {
+            console.error("Error sending update to Telegram:", err);
+            toast({
+                variant: "destructive",
+                title: "Telegram Error",
+                description: err.message || "Failed to send update. Check console for details.",
+            });
+            setError("Failed to send update to Telegram.");
+            handleStopTracking(); // Stop on error
+            return;
+        }
+
+
+        // 4. Schedule next capture
+        if (statusRef.current === 'tracking') {
+            timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
+        }
+    };
+
+    if (status === 'tracking') {
+      captureAndProcess();
+    } else {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
       }
     }
 
-    // 3. Send data directly to Telegram
-    if (!telegramBotToken || !telegramChatId) {
-        console.error("Telegram credentials not found on client.");
-        toast({
-            variant: "destructive",
-            title: "Configuration Error",
-            description: "Telegram credentials are not configured.",
-        });
-        handleStopTracking();
-        return;
-    }
+    // Cleanup on unmount or when status changes away from tracking
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, [status, user, toast, handleStopTracking, telegramBotToken, telegramChatId]);
 
-    try {
-        const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
-        const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
-
-        // Send the text message
-        const messageResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
-        });
-        const messageResult = await messageResponse.json();
-        if (!messageResult.ok) throw new Error(messageResult.description || "Failed to send message");
-
-        // Send the photo if it exists
-        if (imageBlob) {
-            const formData = new FormData();
-            formData.append("chat_id", telegramChatId);
-            formData.append("photo", imageBlob, "photo.jpg");
-            const photoResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
-                method: "POST",
-                body: formData,
-            });
-             const photoResult = await photoResponse.json();
-             if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
-        }
-        
-        // Revoke the old blob URL if it exists to prevent memory leaks
-        setLastUpdate(prev => {
-            if (prev?.imageBlobUrl) {
-                URL.revokeObjectURL(prev.imageBlobUrl);
-            }
-            return { lat: location.lat, lng: location.lng, timestamp, imageBlobUrl };
-        });
-
-        toast({
-            title: "Update Sent to Telegram",
-            description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
-        });
-
-    } catch(err: any) {
-        console.error("Error sending update to Telegram:", err);
-        toast({
-            variant: "destructive",
-            title: "Telegram Error",
-            description: err.message || "Failed to send update. Check console for details.",
-        });
-        setError("Failed to send update to Telegram.");
-        handleStopTracking(); // Stop on error
-        return;
-    }
-
-
-    // 4. Schedule next capture
-    timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
-
-  }, [user, toast, handleStopTracking, telegramBotToken, telegramChatId]);
 
   const handleStartTracking = async () => {
     if (!telegramBotToken || !telegramChatId) {
@@ -241,8 +265,6 @@ export default function DashboardPage() {
       }
 
       setStatus("tracking");
-      // Initial capture, then the loop is handled inside captureAndProcess
-      captureAndProcess();
 
       toast({
         title: "Tracking Started",
@@ -414,6 +436,3 @@ export default function DashboardPage() {
     </div>
   );
 }
-
-
-    

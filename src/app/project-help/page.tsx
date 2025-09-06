@@ -24,7 +24,7 @@ export default function ProjectHelpPage() {
                 <Link href="/">Back to Login</Link>
             </Button>
             <Button onClick={handlePrint} >
-                <Download className="mr-2" />
+                <Download className="mr-2 h-4 w-4" />
                 Download as PDF
             </Button>
         </div>
@@ -132,3 +132,5 @@ NEXT_PUBLIC_FIREBASE_APP_ID=1:...:web:...
     </div>
   );
 }
+
+    

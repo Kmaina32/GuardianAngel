@@ -122,7 +122,7 @@ export default function DashboardPage() {
       return;
     }
 
-    // 2. Capture Image and send to Telegram
+    // 2. Capture Image
     let imageBlob: Blob | null = null;
     let imageBlobUrl: string | null = null;
 

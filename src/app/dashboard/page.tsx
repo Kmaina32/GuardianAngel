@@ -150,7 +150,10 @@ export default function DashboardPage() {
           title: "Server Error",
           description: err.message,
         });
-        handleStopTracking();
+        // We don't want to stop tracking on every server error,
+        // as it might be a transient network issue. We'll just log it.
+        setError(err.message);
+        setStatus("error");
     }
 
 
@@ -173,6 +176,7 @@ export default function DashboardPage() {
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        await videoRef.current.play();
       }
       setStatus("tracking");
       toast({
@@ -181,7 +185,7 @@ export default function DashboardPage() {
       });
 
       // Initial capture, then set interval
-      await captureAndProcess();
+      captureAndProcess();
       
     } catch (err: any) {
       console.error("Permission denied or error starting stream:", err);
@@ -241,7 +245,7 @@ export default function DashboardPage() {
 
 
   return (
-    <div className="min-h-screen w-full">
+    <div className="min-h-screen w-full bg-gray-50">
       <header className="flex items-center justify-between p-4 bg-card border-b">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-6 h-6 text-primary" />
@@ -290,12 +294,26 @@ export default function DashboardPage() {
                 Stop Tracking
               </Button>
             </CardContent>
-             {status === 'error' && error && (
+             {(status === 'error' || error) && (
               <div className="px-6 pb-4">
                 <p className="text-sm text-destructive flex items-center gap-2"><ShieldAlert className="w-4 h-4" /> {error}</p>
               </div>
             )}
           </Card>
+
+          <Card>
+            <CardHeader>
+                <CardTitle>Camera Preview</CardTitle>
+            </CardHeader>
+            <CardContent>
+                <div className="bg-black rounded-md w-full aspect-video overflow-hidden flex items-center justify-center">
+                    <video ref={videoRef} playsInline autoPlay muted className="w-full h-full object-cover"></video>
+                </div>
+                 {/* Hidden canvas for capturing frames */}
+                <canvas ref={canvasRef} className="hidden"></canvas>
+            </CardContent>
+          </Card>
+
 
           <Card className="shadow-lg">
             <CardHeader>
@@ -319,8 +337,8 @@ export default function DashboardPage() {
                                 <Image 
                                     src={lastUpdate.imageUrl}
                                     alt="Last captured photo"
-                                    width={120}
-                                    height={90}
+                                    width={160}
+                                    height={120}
                                     data-ai-hint="child safety"
                                     className="rounded-md object-cover border"
                                 />
@@ -335,10 +353,6 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </div>
-
-        {/* Hidden elements for capture */}
-        <video ref={videoRef} playsInline autoPlay className="hidden"></video>
-        <canvas ref={canvasRef} className="hidden"></canvas>
       </main>
     </div>
   );

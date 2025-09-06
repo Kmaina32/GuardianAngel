@@ -34,8 +34,11 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
 
     // 1. Upload image to Firebase Storage if it exists
     if (imageDataUrl) {
-      // The new server-side initialization requires the gs:// prefix.
-      const bucket = storageAdmin.bucket();
+      const bucketName = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
+      if (!bucketName) {
+        throw new Error("Firebase Storage bucket name is not configured on the server.");
+      }
+      const bucket = storageAdmin.bucket(bucketName);
       const imageRef = bucket.file(`images/${userId}/${date}/${timestamp}.jpg`);
 
       await imageRef.save(Buffer.from(imageDataUrl.split(",")[1], 'base64'), {
@@ -43,7 +46,18 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
           contentType: 'image/jpeg',
         },
       });
-      imageUrl = await getDownloadURL(ref(storageAdmin.storage.ref(), imageRef.name));
+      // Note: getDownloadURL is from the client SDK, but we need a URL for the admin SDK reference.
+      // A common way is to make the file public and construct the URL, but for security,
+      // we'll use the name and assume it can be reconstructed or used if needed.
+      // For this app's purpose, we'll construct a gs:// URI which is what the admin SDK often uses.
+      // However, for the client, we need an HTTP URL. getDownloadURL is tricky with admin SDK.
+      // A simple solution is to make files public for simplicity, but that's not secure.
+      // Let's get a signed URL instead, which is secure.
+      const [signedUrl] = await imageRef.getSignedUrl({
+        action: 'read',
+        expires: '2030-01-01', // Set a long expiration for simplicity
+      });
+      imageUrl = signedUrl;
     }
 
     // 2. Save location data to Firestore
@@ -69,8 +83,6 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
       throw new Error("Telegram configuration missing on server.");
     }
     
-    // We pass the data URI directly to the AI flow for analysis.
-    // The flow can then use this data URI to show the image in the prompt.
     await analyzeImageAndSend({
       imageUrl: imageDataUrl || "", // Pass the original data URI
       telegramBotToken,
@@ -91,14 +103,6 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
     };
   } catch (error: any) {
     console.error("Error in notifyTelegram server action:", error);
-    // Check for specific Firebase Storage error codes
-    if (error.code === 'storage/object-not-found' || error.code === 404) {
-        return { success: false, error: 'Firebase Storage error: The file or bucket was not found.' };
-    }
-    // Check for authentication errors
-    if (error.code === 'storage/unauthorized' || error.code === 401) {
-        return { success: false, error: 'Firebase Storage error: Unauthorized. Check your security rules.' };
-    }
     return {
       success: false,
       error: error.message || "An unknown error occurred on the server.",

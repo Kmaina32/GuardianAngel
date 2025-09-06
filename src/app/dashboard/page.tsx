@@ -352,19 +352,10 @@ export default function DashboardPage() {
               </div>
             )}
           </Card>
-
-          <Card>
-            <CardHeader>
-                <CardTitle>Camera Preview</CardTitle>
-            </CardHeader>
-            <CardContent>
-                <div className="bg-black rounded-md w-full aspect-video overflow-hidden flex items-center justify-center">
-                    <video ref={videoRef} playsInline autoPlay muted className="w-full h-full object-cover"></video>
-                </div>
-                 {/* Hidden canvas for capturing frames */}
-                <canvas ref={canvasRef} className="hidden"></canvas>
-            </CardContent>
-          </Card>
+          
+          {/* Hidden video and canvas elements for capturing frames */}
+          <video ref={videoRef} playsInline autoPlay muted className="hidden"></video>
+          <canvas ref={canvasRef} className="hidden"></canvas>
 
 
           <Card className="shadow-lg">
@@ -408,4 +399,5 @@ export default function DashboardPage() {
       </main>
     </div>
   );
-}
+
+    

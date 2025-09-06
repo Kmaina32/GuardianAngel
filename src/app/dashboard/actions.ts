@@ -3,7 +3,6 @@
 import { analyzeImageAndSend } from "@/ai/flows/telegram-image-analysis";
 import { db } from "@/lib/firebase.server"; // Use server-side firebase
 import { storageAdmin } from "@/lib/firebase.server";
-import { getDownloadURL } from "firebase-admin/storage";
 import { Readable } from "stream";
 
 interface UpdateData {

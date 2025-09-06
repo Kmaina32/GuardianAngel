@@ -52,3 +52,14 @@ This document provides a summary of the errors encountered during the developmen
     1.  The client now captures the image as a Base64 data URI.
     2.  This data URI is sent to the `notifyTelegram` server action.
     3.  The server action then handles the upload to Firebase Storage and communication with the Telegram API. This completely bypasses browser CORS restrictions.
+
+## 3. Configuration Errors
+
+### 3.1. `Error: Telegram configuration missing on server.`
+
+- **Symptom:** The tracking functionality would start, but no notifications were sent. The browser console showed an error indicating the server was missing its Telegram configuration.
+- **Cause:** The server-side action `notifyTelegram` requires both a `TELEGRAM_BOT_TOKEN` and a `TELEGRAM_CHAT_ID` to be present in the server's environment variables (the `.env` file). These were missing.
+- **Resolution:**
+    1. The `TELEGRAM_BOT_TOKEN` was obtained from Telegram's BotFather and added to the `.env` file.
+    2. The `TELEGRAM_CHAT_ID` was obtained by sending a message to the bot and using the `getUpdates` API endpoint. It was then added to the `.env` file.
+    3. The `notifyTelegram` action was confirmed to correctly load these variables from `process.env`.

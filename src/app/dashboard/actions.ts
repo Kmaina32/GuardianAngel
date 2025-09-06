@@ -45,8 +45,11 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
   
     // 1. Upload Image to Storage if it exists
     if (imageDataUrl) {
-        // By not passing an argument to bucket(), we use the default bucket configured during initialization.
-        const bucket = storageAdmin.bucket();
+        const bucketName = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
+        if (!bucketName) {
+          throw new Error("Firebase Storage bucket name is not configured in environment variables.");
+        }
+        const bucket = storageAdmin.bucket(bucketName);
         const file = bucket.file(`locations/${userId}/${timestamp}.jpg`);
 
         const base64EncodedImageString = imageDataUrl.replace(/^data:image\/\w+;base64,/, '');

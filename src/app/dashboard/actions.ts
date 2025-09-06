@@ -34,11 +34,7 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
 
     // 1. Upload image to Firebase Storage if it exists
     if (imageDataUrl) {
-      const bucketName = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
-      if (!bucketName) {
-        throw new Error("Firebase Storage bucket name is not configured on the server.");
-      }
-      const bucket = storageAdmin.bucket(bucketName);
+      const bucket = storageAdmin.bucket(); // Use the default bucket
       const imageRef = bucket.file(`images/${userId}/${date}/${timestamp}.jpg`);
 
       await imageRef.save(Buffer.from(imageDataUrl.split(",")[1], 'base64'), {
@@ -46,16 +42,10 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
           contentType: 'image/jpeg',
         },
       });
-      // Note: getDownloadURL is from the client SDK, but we need a URL for the admin SDK reference.
-      // A common way is to make the file public and construct the URL, but for security,
-      // we'll use the name and assume it can be reconstructed or used if needed.
-      // For this app's purpose, we'll construct a gs:// URI which is what the admin SDK often uses.
-      // However, for the client, we need an HTTP URL. getDownloadURL is tricky with admin SDK.
-      // A simple solution is to make files public for simplicity, but that's not secure.
-      // Let's get a signed URL instead, which is secure.
+      
       const [signedUrl] = await imageRef.getSignedUrl({
         action: 'read',
-        expires: '2030-01-01', // Set a long expiration for simplicity
+        expires: '2030-01-01', 
       });
       imageUrl = signedUrl;
     }

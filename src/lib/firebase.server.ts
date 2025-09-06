@@ -1,9 +1,6 @@
 
 import admin from 'firebase-admin';
 
-// In a managed environment like Firebase App Hosting, the SDK can
-// automatically discover the service account credentials.
-// For storage, we must provide the bucket name during initialization if not using the default.
 if (!admin.apps.length) {
   admin.initializeApp();
 }

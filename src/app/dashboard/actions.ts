@@ -11,13 +11,15 @@ interface LocationData {
   userId: string;
 }
 
-// This action now only saves location data to Firestore.
-// Image uploads are handled directly by the client.
+// This action saves location data to Firestore.
 export async function saveLocation(data: LocationData): Promise<{success: boolean, error?: string}> {
   const { lat, lng, timestamp, userId } = data;
 
+  if (!userId) {
+    return { success: false, error: "User not authenticated." };
+  }
+
   try {
-    // Save location data to Firestore
     const locationDocRef = doc(
       db,
       "users",
@@ -29,7 +31,6 @@ export async function saveLocation(data: LocationData): Promise<{success: boolea
       lat,
       lng,
       timestamp: serverTimestamp(),
-      imageUrl: null, // Image is no longer saved to storage, so this is null
     });
 
     return { success: true };

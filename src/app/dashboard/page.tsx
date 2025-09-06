@@ -111,8 +111,7 @@ export default function DashboardPage() {
       toast({
         variant: "destructive",
         title: "Location Error",
-        description:
-          "Could not get location. Ensure services are enabled.",
+        description: "Could not get location. Ensure services are enabled.",
       });
       handleStopTracking();
       return;
@@ -213,6 +212,7 @@ export default function DashboardPage() {
 
 
   useEffect(() => {
+    // This effect manages the interval
     if (status === "tracking") {
       // Clear any existing interval before starting a new one
       if (intervalRef.current) {
@@ -229,7 +229,7 @@ export default function DashboardPage() {
       }
     }
 
-    // Cleanup function to clear interval on unmount
+    // Cleanup function to clear interval on unmount or when status changes
     return () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
@@ -294,7 +294,7 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    // Cleanup on unmount
+    // General cleanup on unmount
     return () => {
       stopStreaming();
       if (intervalRef.current) {
@@ -472,3 +472,4 @@ export default function DashboardPage() {
     </div>
   );
 }
+

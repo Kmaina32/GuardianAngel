@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, UserPlus } from "lucide-react";
+import { Loader2, UserPlus, LifeBuoy } from "lucide-react";
 
 const registerSchema = z.object({
   email: z.string().email({ message: "Invalid email address." }),
@@ -148,12 +148,20 @@ export default function RegisterPage() {
           </Form>
         </CardContent>
       </Card>
-      <p className="mt-8 text-center text-sm text-muted-foreground">
+      <div className="mt-8 text-center text-sm text-muted-foreground space-y-2">
+        <p>
         Already have an account?{" "}
         <Link href="/" className="font-semibold text-primary hover:underline">
           Sign In
         </Link>
-      </p>
+        </p>
+         <p>
+            <Link href="/PROJECT_HELP.md" className="flex items-center justify-center gap-2 font-semibold text-primary hover:underline">
+              <LifeBuoy className="w-4 h-4" />
+              Project Help & Documentation
+            </Link>
+          </p>
+      </div>
     </main>
   );
 }

@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, ShieldCheck, LifeBuoy } from "lucide-react";
 
 const loginSchema = z.object({
   email: z.string().email({ message: "Invalid email address." }),
@@ -154,12 +154,20 @@ export default function LoginPage() {
           </Form>
         </CardContent>
       </Card>
-      <p className="mt-8 text-center text-sm text-muted-foreground">
-        Need an account?{" "}
-        <Link href="/register" className="font-semibold text-primary hover:underline">
-          Register as a Parent
-        </Link>
-      </p>
+      <div className="mt-8 text-center text-sm text-muted-foreground space-y-2">
+        <p>
+          Need an account?{" "}
+          <Link href="/register" className="font-semibold text-primary hover:underline">
+            Register as a Parent
+          </Link>
+        </p>
+         <p>
+            <Link href="/PROJECT_HELP.md" className="flex items-center justify-center gap-2 font-semibold text-primary hover:underline">
+              <LifeBuoy className="w-4 h-4" />
+              Project Help & Documentation
+            </Link>
+          </p>
+      </div>
     </main>
   );
 }

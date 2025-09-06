@@ -59,7 +59,7 @@ export default function ProjectHelpPage() {
                         <div className="flex items-start gap-3">
                             <KeyRound className="w-10 h-10 text-accent mt-1"/>
                             <div>
-                                <strong>Get the API Token</strong>: If the username is available, BotFather will provide you with an <strong>API Token</strong>. This token is your bot's password. It will look something like this: <code>8372002504:AAH2Udw9UUbCYjmnn6wXm0XRWAcOnBiJPHs</code>.
+                                <strong>Get the API Token</strong>: If the username is available, BotFather will provide you with an <strong>API Token</strong>. This token is your bot's password. It will look something like this: <code>1234567890:ABC-DEF1234ghIkl-zyx57W2vMc</code>.
                                 <br/>
                                 <strong className="text-destructive">Copy this token immediately and keep it safe.</strong> You will need it in a moment.
                             </div>
@@ -132,5 +132,3 @@ NEXT_PUBLIC_FIREBASE_APP_ID=1:...:web:...
     </div>
   );
 }
-
-    

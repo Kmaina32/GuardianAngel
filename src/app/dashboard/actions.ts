@@ -46,7 +46,7 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
   
     // 1. Upload Image to Storage if it exists
     if (imageDataUrl) {
-        // By not passing an argument to bucket(), we use the default bucket.
+        // By not passing an argument to bucket(), we use the default bucket configured during initialization.
         const bucket = storageAdmin.bucket();
         const file = bucket.file(`locations/${userId}/${timestamp}.jpg`);
 

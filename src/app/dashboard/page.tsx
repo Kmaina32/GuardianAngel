@@ -7,7 +7,6 @@ import Image from "next/image";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { auth } from "@/lib/firebase";
-import { saveLocation } from "./actions";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -122,28 +121,6 @@ export default function DashboardPage() {
       handleStopTracking();
       return;
     }
-    
-    // Save location to Firestore via server action
-    try {
-        const result = await saveLocation({
-            lat: location.lat,
-            lng: location.lng,
-            timestamp,
-            userId: user.uid
-        });
-        if (!result.success) {
-            throw new Error(result.error || "Failed to save location.");
-        }
-    } catch (err: any) {
-        // Log error but don't stop tracking for this
-        console.error("Failed to save location to Firestore:", err);
-        toast({
-            variant: "destructive",
-            title: "Firestore Error",
-            description: "Could not save location data to server.",
-        });
-    }
-
 
     // 2. Capture Image and send to Telegram
     let imageBlob: Blob | null = null;

@@ -46,7 +46,8 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
   
     // 1. Upload Image to Storage if it exists
     if (imageDataUrl) {
-        const bucket = storageAdmin.bucket(process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET);
+        // By not passing an argument to bucket(), we use the default bucket.
+        const bucket = storageAdmin.bucket();
         const file = bucket.file(`locations/${userId}/${timestamp}.jpg`);
 
         const base64EncodedImageString = imageDataUrl.replace(/^data:image\/\w+;base64,/, '');

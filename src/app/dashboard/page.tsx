@@ -60,9 +60,6 @@ export default function DashboardPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const statusRef = useRef<Status>(status);
-  statusRef.current = status;
-
 
   // Ensure env variables are loaded client-side
   const telegramBotToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
@@ -97,12 +94,6 @@ export default function DashboardPage() {
   }, [stopStreaming, toast]);
 
   const captureAndProcess = useCallback(async () => {
-    // This function will schedule itself, but we add a guard
-    // to ensure it doesn't run if the status is not 'tracking'.
-    // This is important for when stop is clicked.
-    if (statusRef.current !== 'tracking') {
-        return;
-    }
     if (!user) return;
     const timestamp = Date.now();
 
@@ -191,8 +182,15 @@ export default function DashboardPage() {
              const photoResult = await photoResponse.json();
              if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
         }
+        
+        // Revoke the old blob URL if it exists to prevent memory leaks
+        setLastUpdate(prev => {
+            if (prev?.imageBlobUrl) {
+                URL.revokeObjectURL(prev.imageBlobUrl);
+            }
+            return { lat: location.lat, lng: location.lng, timestamp, imageBlobUrl };
+        });
 
-        setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
         toast({
             title: "Update Sent to Telegram",
             description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
@@ -211,10 +209,8 @@ export default function DashboardPage() {
     }
 
 
-    // 4. Schedule next capture ONLY if still tracking
-    if (statusRef.current === 'tracking') {
-        timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
-    }
+    // 4. Schedule next capture
+    timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
 
   }, [user, toast, handleStopTracking, telegramBotToken, telegramChatId]);
 
@@ -418,3 +414,6 @@ export default function DashboardPage() {
     </div>
   );
 }
+
+
+    

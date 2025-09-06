@@ -35,8 +35,12 @@ interface LastUpdate {
 const UPDATE_INTERVAL = 5000; // 5 seconds
 
 const dataURItoBlob = (dataURI: string) => {
-  const byteString = atob(dataURI.split(",")[1]);
-  const mimeString = dataURI.split(",")[0].split(":")[1].split(";")[0];
+  if (!dataURI) return null;
+  const parts = dataURI.split(",");
+  if (parts.length < 2) return null;
+
+  const byteString = atob(parts[1]);
+  const mimeString = parts[0].split(":")[1].split(";")[0];
   const ab = new ArrayBuffer(byteString.length);
   const ia = new Uint8Array(ab);
   for (let i = 0; i < byteString.length; i++) {
@@ -74,39 +78,36 @@ export default function DashboardPage() {
       streamRef.current = null;
     }
     if (videoRef.current) {
-        videoRef.current.srcObject = null;
+      videoRef.current.srcObject = null;
     }
   }, []);
 
-  const handleStopTracking = useCallback(() => {
-    setStatus("stopping");
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    stopStreaming();
-    setStatus("idle");
-    toast({
-      title: "Tracking Stopped",
-      description: "Data collection has been paused.",
-    });
-  }, [stopStreaming, toast]);
-  
+  // General cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopStreaming();
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+      }
+      if (lastUpdate?.imageBlobUrl) {
+        URL.revokeObjectURL(lastUpdate.imageBlobUrl);
+      }
+    };
+  }, [stopStreaming, lastUpdate?.imageBlobUrl]);
+
   const captureAndSend = useCallback(async () => {
     const timestamp = Date.now();
 
     // 1. Get Location
     let location: { lat: number; lng: number } | null = null;
     try {
-      const position = await new Promise<GeolocationPosition>(
-        (resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 0
-          });
-        }
-      );
+      const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0,
+        });
+      });
       location = {
         lat: position.coords.latitude,
         lng: position.coords.longitude,
@@ -118,30 +119,33 @@ export default function DashboardPage() {
         title: "Location Error",
         description: "Could not get location. Ensure services are enabled.",
       });
-      handleStopTracking();
-      return;
+      setStatus("error");
+      setError("Failed to get location.");
+      return; // Stop the process
     }
 
     // 2. Capture Image
     let imageBlob: Blob | null = null;
     let imageBlobUrl: string | null = null;
 
-    if (
-      videoRef.current &&
-      canvasRef.current &&
-      videoRef.current.readyState >= 2
-    ) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext("2d");
-      if (context) {
-        context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-        const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
-        imageBlob = dataURItoBlob(imageDataUrl);
-        imageBlobUrl = URL.createObjectURL(imageBlob);
-      }
+    if (videoRef.current && canvasRef.current && videoRef.current.readyState >= 2) {
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        
+        await new Promise(resolve => requestAnimationFrame(resolve));
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const context = canvas.getContext("2d");
+
+        if (context) {
+            context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+            const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+            imageBlob = dataURItoBlob(imageDataUrl);
+            if (imageBlob) {
+                imageBlobUrl = URL.createObjectURL(imageBlob);
+            }
+        }
     }
 
     // 3. Send data to Telegram
@@ -152,15 +156,14 @@ export default function DashboardPage() {
         title: "Configuration Error",
         description: "Telegram credentials are not configured.",
       });
-      handleStopTracking();
+      setStatus("error");
+      setError("Telegram configuration is missing.");
       return;
     }
 
     try {
       const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
-      const messageText = `Location: ${new Date(
-        timestamp
-      ).toLocaleString()}\n${locationLink}`;
+      const messageText = `Location: ${new Date(timestamp).toLocaleString()}\n${locationLink}`;
       
       const messageResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
           method: 'POST',
@@ -177,10 +180,7 @@ export default function DashboardPage() {
 
         const photoResponse = await fetch(
           `https://api.telegram.org/bot${telegramBotToken}/sendPhoto`,
-          {
-            method: "POST",
-            body: formData,
-          }
+          { method: "POST", body: formData }
         );
         const photoResult = await photoResponse.json();
         if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
@@ -199,7 +199,7 @@ export default function DashboardPage() {
       });
 
       toast({
-        title: "Update Sent to Telegram",
+        title: "Update Sent",
         description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
       });
     } catch (err: any) {
@@ -207,31 +207,12 @@ export default function DashboardPage() {
       toast({
         variant: "destructive",
         title: "Telegram Error",
-        description:
-          err.message || "Failed to send update. Check console for details.",
+        description: err.message || "Failed to send update. Check console.",
       });
+      setStatus("error");
       setError("Failed to send update to Telegram.");
-      handleStopTracking();
     }
-  }, [handleStopTracking, toast, telegramBotToken, telegramChatId]);
-
-
-  useEffect(() => {
-    if (status === "tracking") {
-      intervalRef.current = setInterval(captureAndSend, UPDATE_INTERVAL);
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    }
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, [status, captureAndSend]);
+  }, [toast, telegramBotToken, telegramChatId]);
 
 
   const handleStartTracking = async () => {
@@ -239,8 +220,7 @@ export default function DashboardPage() {
       toast({
         variant: "destructive",
         title: "Missing Configuration",
-        description:
-          "Telegram Bot Token or Chat ID is not set in your environment.",
+        description: "Telegram Bot Token or Chat ID is not set.",
       });
       setError("Telegram configuration is missing.");
       setStatus("error");
@@ -251,10 +231,7 @@ export default function DashboardPage() {
     setError(null);
 
     try {
-      // Stop any existing stream before starting a new one
-      if (streamRef.current) {
-        stopStreaming();
-      }
+      if (streamRef.current) stopStreaming(); // Clean up old stream just in case
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
@@ -265,51 +242,66 @@ export default function DashboardPage() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      
-      // Perform the first capture immediately
-      await captureAndSend();
-
       setStatus("tracking");
       toast({
         title: "Tracking Started",
-        description: `Data will be sent every ${
-          UPDATE_INTERVAL / 1000
-        }s.`,
+        description: `Data will be sent every ${UPDATE_INTERVAL / 1000}s.`,
       });
     } catch (err: any) {
       console.error("Permission denied or error starting stream:", err);
       let errorMessage = "Could not start tracking. ";
-      if (
-        err.name === "NotAllowedError" ||
-        err.name === "PermissionDeniedError"
-      ) {
+      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
         errorMessage += "Camera or location access was denied.";
       } else {
         errorMessage += "Please check your device permissions.";
       }
       setError(errorMessage);
       setStatus("error");
-      toast({
-        variant: "destructive",
-        title: "Permission Error",
-        description: errorMessage,
-      });
+      toast({ variant: "destructive", title: "Permission Error", description: errorMessage });
       stopStreaming();
     }
   };
 
+  const handleStopTracking = useCallback(() => {
+    setStatus("stopping");
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    stopStreaming();
+    setStatus("idle");
+    toast({
+      title: "Tracking Stopped",
+      description: "Data collection has been paused.",
+    });
+  }, [stopStreaming, toast]);
+
   useEffect(() => {
-    // General cleanup on unmount
+    if (status === "tracking") {
+      // Clear any existing interval before starting a new one
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      
+      // First call is immediate, then set interval
+      captureAndSend();
+      intervalRef.current = setInterval(captureAndSend, UPDATE_INTERVAL);
+    } else if (status === "error" || status === "idle" || status === "stopping") {
+      // Cleanup interval when tracking stops for any reason
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      if (status === "error") {
+        stopStreaming();
+      }
+    }
+  
+    // Cleanup function for when the component unmounts or status changes
     return () => {
-      stopStreaming();
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
-      if (lastUpdate?.imageBlobUrl) {
-        URL.revokeObjectURL(lastUpdate.imageBlobUrl);
-      }
     };
-  }, [stopStreaming, lastUpdate?.imageBlobUrl]);
+  }, [status, captureAndSend, stopStreaming]);
 
   const handleLogout = async () => {
     if (status === 'tracking') {
@@ -330,14 +322,7 @@ export default function DashboardPage() {
   const getStatusBadge = () => {
     switch (status) {
       case "tracking":
-        return (
-          <Badge
-            variant="default"
-            className="bg-green-500 text-white animate-pulse"
-          >
-            Tracking Live
-          </Badge>
-        );
+        return <Badge variant="default" className="bg-green-500 text-white animate-pulse">Tracking Live</Badge>;
       case "starting":
         return <Badge variant="secondary">Starting...</Badge>;
       case "stopping":
@@ -357,12 +342,7 @@ export default function DashboardPage() {
           <ShieldCheck className="w-6 h-6 text-primary" />
           <h1 className="text-xl font-headline font-bold">Guardian Angel</h1>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleLogout}
-          aria-label="Logout"
-        >
+        <Button variant="ghost" size="icon" onClick={handleLogout} aria-label="Logout">
           <LogOut className="w-5 h-5" />
         </Button>
       </header>
@@ -383,11 +363,7 @@ export default function DashboardPage() {
                 className="flex-1 bg-green-500 hover:bg-green-600 text-white"
                 size="lg"
               >
-                {status === "starting" ? (
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                ) : (
-                  <Play className="mr-2 h-5 w-5" />
-                )}
+                {status === "starting" ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Play className="mr-2 h-5 w-5" />}
                 Start Tracking
               </Button>
               <Button
@@ -397,15 +373,11 @@ export default function DashboardPage() {
                 className="flex-1"
                 size="lg"
               >
-                {status === "stopping" ? (
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                ) : (
-                  <Square className="mr-2 h-5 w-5" />
-                )}
+                {status === "stopping" ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Square className="mr-2 h-5 w-5" />}
                 Stop Tracking
               </Button>
             </CardContent>
-            {(status === "error" || error) && (
+            {(status === "error" && error) && (
               <div className="px-6 pb-4">
                 <p className="text-sm text-destructive flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4" /> {error}
@@ -413,14 +385,8 @@ export default function DashboardPage() {
               </div>
             )}
           </Card>
-
-          <video
-            ref={videoRef}
-            playsInline
-            autoPlay
-            muted
-            className="hidden"
-          ></video>
+          
+          <video ref={videoRef} playsInline autoPlay muted className="hidden"></video>
           <canvas ref={canvasRef} className="hidden"></canvas>
 
           <Card className="shadow-lg">
@@ -432,22 +398,12 @@ export default function DashboardPage() {
                 <>
                   <div className="flex items-center gap-3">
                     <Clock className="w-5 h-5 text-muted-foreground" />
-                    <span>
-                      {new Date(lastUpdate.timestamp).toLocaleString()}
-                    </span>
+                    <span>{new Date(lastUpdate.timestamp).toLocaleString()}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <MapPin className="w-5 h-5 text-muted-foreground" />
-                    <span>
-                      Lat: {lastUpdate.lat.toFixed(4)}, Lng:{" "}
-                      {lastUpdate.lng.toFixed(4)}
-                    </span>
-                    <a
-                      href={`https://www.google.com/maps?q=${lastUpdate.lat},${lastUpdate.lng}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline text-xs"
-                    >
+                    <span>Lat: {lastUpdate.lat.toFixed(4)}, Lng: {lastUpdate.lng.toFixed(4)}</span>
+                    <a href={`https://www.google.com/maps?q=${lastUpdate.lat},${lastUpdate.lng}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline text-xs">
                       View on Map
                     </a>
                   </div>
@@ -479,3 +435,5 @@ export default function DashboardPage() {
     </div>
   );
 }
+
+    

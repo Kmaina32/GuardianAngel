@@ -1,6 +1,8 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -98,7 +100,7 @@ export default function LoginPage() {
             <ShieldCheck className="h-8 w-8 text-primary" />
           </div>
           <CardTitle className="text-3xl font-headline">Guardian Angel</CardTitle>
-          <CardDescription>Sign in to start monitoring</CardDescription>
+          <CardDescription>Sign in to your Parent or Child account</CardDescription>
         </CardHeader>
         <CardContent>
           <Form {...form}>
@@ -153,7 +155,10 @@ export default function LoginPage() {
         </CardContent>
       </Card>
       <p className="mt-8 text-center text-sm text-muted-foreground">
-        Enter the credentials for the device to be tracked.
+        Need an account?{" "}
+        <Link href="/register" className="font-semibold text-primary hover:underline">
+          Register as a Parent
+        </Link>
       </p>
     </main>
   );

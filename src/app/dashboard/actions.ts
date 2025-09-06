@@ -2,55 +2,22 @@
 "use server";
 
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
-import { getDownloadURL, ref, uploadString } from "firebase/storage";
-import { db, storageAdmin } from "@/lib/firebase.server";
-import { analyzeImageAndSend } from "@/ai/flows/telegram-image-analysis";
+import { db } from "@/lib/firebase.server";
 
-interface UpdateData {
+interface LocationData {
   lat: number;
   lng: number;
   timestamp: number;
-  imageDataUrl: string | null;
   userId: string;
 }
 
-interface NotifyResult {
-  success: boolean;
-  error?: string;
-  data?: {
-    lat: number;
-    lng: number;
-    timestamp: number;
-    imageUrl: string | null;
-  };
-}
-
-export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
-  const { lat, lng, timestamp, imageDataUrl, userId } = data;
+// This action now only saves location data to Firestore.
+// Image uploads are handled directly by the client.
+export async function saveLocation(data: LocationData): Promise<{success: boolean, error?: string}> {
+  const { lat, lng, timestamp, userId } = data;
 
   try {
-    let imageUrl: string | null = null;
-    const date = new Date(timestamp).toISOString().split("T")[0]; // YYYY-MM-DD
-
-    // 1. Upload image to Firebase Storage if it exists
-    if (imageDataUrl) {
-      const bucket = storageAdmin.bucket(); // Use the default bucket
-      const imageRef = bucket.file(`images/${userId}/${date}/${timestamp}.jpg`);
-
-      await imageRef.save(Buffer.from(imageDataUrl.split(",")[1], 'base64'), {
-        metadata: {
-          contentType: 'image/jpeg',
-        },
-      });
-      
-      const [signedUrl] = await imageRef.getSignedUrl({
-        action: 'read',
-        expires: '2030-01-01', 
-      });
-      imageUrl = signedUrl;
-    }
-
-    // 2. Save location data to Firestore
+    // Save location data to Firestore
     const locationDocRef = doc(
       db,
       "users",
@@ -62,37 +29,12 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
       lat,
       lng,
       timestamp: serverTimestamp(),
-      imageUrl,
+      imageUrl: null, // Image is no longer saved to storage, so this is null
     });
 
-    // 3. Trigger AI flow for analysis and Telegram notification
-    const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-    const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-
-    if (!telegramBotToken || !telegramChatId) {
-      throw new Error("Telegram configuration missing on server.");
-    }
-    
-    await analyzeImageAndSend({
-      imageUrl: imageDataUrl || "", // Pass the original data URI
-      telegramBotToken,
-      telegramChatId,
-      lat,
-      lng,
-      timestamp,
-    });
-
-    return {
-      success: true,
-      data: {
-        lat,
-        lng,
-        timestamp,
-        imageUrl,
-      },
-    };
+    return { success: true };
   } catch (error: any) {
-    console.error("Error in notifyTelegram server action:", error);
+    console.error("Error in saveLocation server action:", error);
     return {
       success: false,
       error: error.message || "An unknown error occurred on the server.",

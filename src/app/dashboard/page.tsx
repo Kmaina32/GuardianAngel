@@ -7,7 +7,7 @@ import Image from "next/image";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { auth } from "@/lib/firebase";
-import { notifyTelegram } from "./actions";
+import { saveLocation } from "./actions";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,10 +30,23 @@ interface LastUpdate {
   lat: number;
   lng: number;
   timestamp: number;
-  imageUrl: string | null;
+  imageBlobUrl: string | null; // Use a blob URL for local preview
 }
 
 const UPDATE_INTERVAL = 15000; // 15 seconds
+
+// Helper to convert data URI to Blob
+const dataURItoBlob = (dataURI: string) => {
+  const byteString = atob(dataURI.split(',')[1]);
+  const mimeString = dataURI.split(',')[0].split(':')[1].split(';')[0];
+  const ab = new ArrayBuffer(byteString.length);
+  const ia = new Uint8Array(ab);
+  for (let i = 0; i < byteString.length; i++) {
+    ia[i] = byteString.charCodeAt(i);
+  }
+  return new Blob([ab], { type: mimeString });
+}
+
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
@@ -48,6 +61,11 @@ export default function DashboardPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Ensure env variables are loaded client-side
+  const telegramBotToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
+  const telegramChatId = process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID;
+
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -78,6 +96,7 @@ export default function DashboardPage() {
 
   const captureAndProcess = useCallback(async () => {
     if (!user) return;
+    const timestamp = Date.now();
 
     // 1. Get Location
     let location: { lat: number; lng: number } | null = null;
@@ -100,13 +119,36 @@ export default function DashboardPage() {
         title: "Location Error",
         description: "Could not get location. Please ensure location services are enabled.",
       });
-      // We will stop if location fails as it's critical.
       handleStopTracking();
       return;
     }
+    
+    // Save location to Firestore via server action
+    try {
+        const result = await saveLocation({
+            lat: location.lat,
+            lng: location.lng,
+            timestamp,
+            userId: user.uid
+        });
+        if (!result.success) {
+            throw new Error(result.error || "Failed to save location.");
+        }
+    } catch (err: any) {
+        // Log error but don't stop tracking for this
+        console.error("Failed to save location to Firestore:", err);
+        toast({
+            variant: "destructive",
+            title: "Firestore Error",
+            description: "Could not save location data to server.",
+        });
+    }
 
-    // 2. Capture Image data URL
-    let imageDataUrl: string | null = null;
+
+    // 2. Capture Image and send to Telegram
+    let imageBlob: Blob | null = null;
+    let imageBlobUrl: string | null = null;
+
     if (
       videoRef.current &&
       canvasRef.current &&
@@ -120,40 +162,59 @@ export default function DashboardPage() {
       const context = canvas.getContext("2d");
       if (context) {
         context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-        imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+        const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+        imageBlob = dataURItoBlob(imageDataUrl);
+        imageBlobUrl = URL.createObjectURL(imageBlob);
       }
     }
 
-    // 3. Send data to server action
-     try {
-       const result = await notifyTelegram({
-         lat: location.lat,
-         lng: location.lng,
-         timestamp: Date.now(),
-         imageDataUrl: imageDataUrl,
-         userId: user.uid,
-       });
-
-       if (result.success && result.data) {
-         setLastUpdate(result.data);
-         toast({
-           title: "Update Sent",
-           description: `Data sent to server at ${new Date(result.data.timestamp).toLocaleTimeString()}`,
-         });
-       } else {
-         throw new Error(result.error || "Failed to process update on server.");
-       }
-    } catch (err: any) {
-        console.error("Error sending update to server:", err);
+    // 3. Send data directly to Telegram
+    if (!telegramBotToken || !telegramChatId) {
+        console.error("Telegram credentials not found on client.");
         toast({
-          variant: "destructive",
-          title: "Server Error",
-          description: err.message,
+            variant: "destructive",
+            title: "Configuration Error",
+            description: "Telegram credentials are not configured.",
         });
-        // We don't want to stop tracking on every server error,
-        // as it might be a transient network issue. We'll just log it.
-        setError(err.message);
-        setStatus("error");
+    } else {
+        try {
+            const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
+            const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
+
+            // Send the text message
+            await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
+            });
+
+            // Send the photo if it exists
+            if (imageBlob) {
+                const formData = new FormData();
+                formData.append("chat_id", telegramChatId);
+                formData.append("photo", imageBlob, "photo.jpg");
+                await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
+                    method: "POST",
+                    body: formData,
+                });
+            }
+            
+            setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
+            toast({
+                title: "Update Sent to Telegram",
+                description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
+            });
+
+        } catch(err: any) {
+            console.error("Error sending update to Telegram:", err);
+            toast({
+                variant: "destructive",
+                title: "Telegram Error",
+                description: "Failed to send update. Check console for details.",
+            });
+            setError("Failed to send update to Telegram.");
+            setStatus("error");
+        }
     }
 
 
@@ -162,9 +223,20 @@ export default function DashboardPage() {
         timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
     }
 
-  }, [user, toast, status, handleStopTracking]);
+  }, [user, toast, status, handleStopTracking, telegramBotToken, telegramChatId]);
   
   const handleStartTracking = async () => {
+    if (!telegramBotToken || !telegramChatId) {
+        toast({
+            variant: "destructive",
+            title: "Missing Configuration",
+            description: "Telegram Bot Token or Chat ID is not set in your environment.",
+        });
+        setError("Telegram configuration is missing.");
+        setStatus("error");
+        return;
+    }
+    
     setStatus("starting");
     setError(null);
     try {
@@ -209,8 +281,11 @@ export default function DashboardPage() {
   useEffect(() => {
     return () => {
       stopStreaming();
+      if(lastUpdate?.imageBlobUrl) {
+          URL.revokeObjectURL(lastUpdate.imageBlobUrl);
+      }
     };
-  }, [stopStreaming]);
+  }, [stopStreaming, lastUpdate]);
 
   const handleLogout = async () => {
     handleStopTracking();
@@ -333,9 +408,9 @@ export default function DashboardPage() {
                         </div>
                         <div className="flex items-start gap-3">
                             <Camera className="w-5 h-5 text-muted-foreground mt-1"/>
-                            {lastUpdate.imageUrl ? (
+                            {lastUpdate.imageBlobUrl ? (
                                 <Image 
-                                    src={lastUpdate.imageUrl}
+                                    src={lastUpdate.imageBlobUrl}
                                     alt="Last captured photo"
                                     width={160}
                                     height={120}

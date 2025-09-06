@@ -94,14 +94,22 @@ const sendPhoto = ai.defineTool({
   outputSchema: z.void(),
 }, async (input) => {
   const {telegramBotToken, telegramChatId, photoUrl} = input;
+  // Ensure photoUrl is a valid data URI
+  if (!photoUrl.startsWith('data:image/')) {
+    // If it's not a data URI, we can't send it directly.
+    // For this app, we expect it to always be a data URI.
+    console.error('sendPhoto tool received an invalid photoUrl (not a data URI)');
+    return; 
+  }
   const telegramApiUrl = `https://api.telegram.org/bot${telegramBotToken}/sendPhoto`;
 
   const formData = new FormData();
   formData.append('chat_id', telegramChatId);
-  // The photo parameter expects a file, not a URL. It must be a data URI.
+
   const base64ImageContent = photoUrl.split(',')[1];
   const imageBuffer = Buffer.from(base64ImageContent, 'base64');
-  const imageBlob = new Blob([imageBuffer]);
+  // Use Blob which is available in Node.js >= 15.7.0 and browsers
+  const imageBlob = new Blob([imageBuffer], { type: 'image/jpeg' });
   formData.append('photo', imageBlob, 'photo.jpg');
 
   const response = await fetch(telegramApiUrl, {
@@ -110,7 +118,8 @@ const sendPhoto = ai.defineTool({
   });
 
   if (!response.ok) {
-    console.error('Error sending photo to Telegram:', response.status, response.statusText);
+    const errorBody = await response.text();
+    console.error('Error sending photo to Telegram:', response.status, response.statusText, errorBody);
     throw new Error(`Failed to send photo to Telegram: ${response.status} ${response.statusText}`);
   }
 });
@@ -123,10 +132,21 @@ const analyzeImageAndSendFlow = ai.defineFlow(
   },
   async input => {
     const {imageUrl, telegramBotToken, telegramChatId, lat, lng, timestamp} = input;
-    const analysisResult = await analyzeImagePrompt(input);
-
+    
     const locationLink = `https://maps.google.com/?q=${lat},${lng}`;
     const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
+
+    // If there's no image, just send the location update.
+    if (!imageUrl) {
+        await sendMessage({
+            telegramBotToken: telegramBotToken,
+            telegramChatId: telegramChatId,
+            text: messageText,
+        });
+        return {sent: true};
+    }
+
+    const analysisResult = await analyzeImagePrompt(input);
 
     if (analysisResult.output === 'ALARM') {
       await sendMessage({
@@ -134,13 +154,11 @@ const analyzeImageAndSendFlow = ai.defineFlow(
         telegramChatId: telegramChatId,
         text: `ALARM: ${messageText} - Image contains potentially alarming content. Please check immediately.`,
       });
-      if (imageUrl) {
-        await sendPhoto({
-          telegramBotToken: telegramBotToken,
-          telegramChatId: telegramChatId,
-          photoUrl: imageUrl,
-        });
-      }
+      await sendPhoto({
+        telegramBotToken: telegramBotToken,
+        telegramChatId: telegramChatId,
+        photoUrl: imageUrl,
+      });
       return {sent: true};
     } else {
       await sendMessage({
@@ -148,15 +166,11 @@ const analyzeImageAndSendFlow = ai.defineFlow(
         telegramChatId: telegramChatId,
         text: messageText,
       });
-
-      if (imageUrl) {
-        await sendPhoto({
-          telegramBotToken: telegramBotToken,
-          telegramChatId: telegramChatId,
-          photoUrl: imageUrl,
-        });
-      }
-
+      await sendPhoto({
+        telegramBotToken: telegramBotToken,
+        telegramChatId: telegramChatId,
+        photoUrl: imageUrl,
+      });
       return {sent: true};
     }
   }

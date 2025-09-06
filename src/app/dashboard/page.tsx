@@ -5,9 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { db, storage, auth } from "@/lib/firebase";
-import { addDoc, collection } from "firebase/firestore";
-import { ref, uploadString, getDownloadURL } from "firebase/storage";
+import { auth } from "@/lib/firebase";
 import { notifyTelegram } from "./actions";
 
 import { Button } from "@/components/ui/button";
@@ -77,7 +75,7 @@ export default function DashboardPage() {
     });
   }, [stopStreaming, toast]);
 
-  const captureAndUpload = useCallback(async () => {
+  const captureAndProcess = useCallback(async () => {
     if (!user) return;
 
     // 1. Get Location
@@ -96,11 +94,17 @@ export default function DashboardPage() {
       };
     } catch (err) {
       console.error("Error getting location:", err);
-      // Continue with image upload even if location fails
+       toast({
+        variant: "destructive",
+        title: "Location Error",
+        description: "Could not get location. Please ensure location services are enabled.",
+      });
+      // We will stop if location fails as it's critical.
+      handleStopTracking();
+      return;
     }
 
-    // 2. Capture Image
-    let imageUrl: string | null = null;
+    // 2. Capture Image data URL
     let imageDataUrl: string | null = null;
     if (
       videoRef.current &&
@@ -119,56 +123,43 @@ export default function DashboardPage() {
       }
     }
 
-    // 3. Upload Image to Storage
-    const timestamp = Date.now();
-    if (imageDataUrl) {
-      try {
-        const storageRef = ref(
-          storage,
-          `locations/${user.uid}/${timestamp}.jpg`
-        );
-        const snapshot = await uploadString(storageRef, imageDataUrl, "data_url");
-        imageUrl = await getDownloadURL(snapshot.ref);
-      } catch (err) {
-        console.error("Error uploading image:", err);
+    // 3. Send data to server action
+    try {
+       const timestamp = Date.now();
+       const result = await notifyTelegram({
+         lat: location.lat,
+         lng: location.lng,
+         timestamp,
+         imageDataUrl: imageDataUrl, // Pass data URI
+         userId: user.uid,
+       });
+
+       if (result.success && result.data) {
+         setLastUpdate(result.data);
+         toast({
+           title: "Update Sent",
+           description: `Location and photo sent at ${new Date(timestamp).toLocaleTimeString()}`,
+         });
+       } else {
+         throw new Error(result.error || "Failed to process update on server.");
+       }
+    } catch (err: any) {
+        console.error("Error sending update to server:", err);
         toast({
           variant: "destructive",
-          title: "Image Upload Failed",
+          title: "Sync Error",
+          description: err.message,
         });
-      }
+        handleStopTracking();
     }
 
-    // 4. Save to Firestore
-    if (location) {
-      try {
-        await addDoc(collection(db, "locations", user.uid, "updates"), {
-          lat: location.lat,
-          lng: location.lng,
-          timestamp,
-          imageUrl,
-        });
-        
-        const newUpdate = { ...location, timestamp, imageUrl };
-        setLastUpdate(newUpdate);
-        
-        // 5. Notify Telegram via Server Action
-        await notifyTelegram(newUpdate);
 
-      } catch (err) {
-        console.error("Error saving to Firestore:", err);
-        toast({
-          variant: "destructive",
-          title: "Data Sync Failed",
-        });
-      }
-    }
-    
-    // 6. Schedule next capture
+    // 4. Schedule next capture
     if (status === 'tracking') {
-        timeoutRef.current = setTimeout(captureAndUpload, UPDATE_INTERVAL);
+        timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
     }
 
-  }, [user, toast, status]);
+  }, [user, toast, status, handleStopTracking]);
   
   const handleStartTracking = async () => {
     setStatus("starting");
@@ -190,7 +181,7 @@ export default function DashboardPage() {
       });
 
       // Initial capture, then set interval
-      await captureAndUpload();
+      await captureAndProcess();
       
     } catch (err: any) {
       console.error("Permission denied or error starting stream:", err);

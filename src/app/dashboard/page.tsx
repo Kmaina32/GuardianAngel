@@ -95,7 +95,7 @@ export default function DashboardPage() {
 
   const captureAndProcess = useCallback(async () => {
     if (!user) return;
-    if (status !== 'tracking' && status !== 'starting') return;
+    // Do not check status here, allow one last run if stopping
     const timestamp = Date.now();
 
     // 1. Get Location
@@ -163,21 +163,25 @@ export default function DashboardPage() {
         const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
 
         // Send the text message
-        await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+        const messageResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
         });
+        const messageResult = await messageResponse.json();
+        if (!messageResult.ok) throw new Error(messageResult.description || "Failed to send message");
 
         // Send the photo if it exists
         if (imageBlob) {
             const formData = new FormData();
             formData.append("chat_id", telegramChatId);
             formData.append("photo", imageBlob, "photo.jpg");
-            await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
+            const photoResponse = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
                 method: "POST",
                 body: formData,
             });
+             const photoResult = await photoResponse.json();
+             if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
         }
         
         setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
@@ -191,7 +195,7 @@ export default function DashboardPage() {
         toast({
             variant: "destructive",
             title: "Telegram Error",
-            description: "Failed to send update. Check console for details.",
+            description: err.message || "Failed to send update. Check console for details.",
         });
         setError("Failed to send update to Telegram.");
         setStatus("error");
@@ -200,12 +204,12 @@ export default function DashboardPage() {
     }
 
 
-    // 4. Schedule next capture
+    // 4. Schedule next capture ONLY if still tracking
     if (status === 'tracking') {
         timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
     }
 
-  }, [user, toast, status, handleStopTracking, telegramBotToken, telegramChatId]);
+  }, [user, toast, handleStopTracking, telegramBotToken, telegramChatId, status]);
   
   const handleStartTracking = async () => {
     if (!telegramBotToken || !telegramChatId) {
@@ -232,14 +236,23 @@ export default function DashboardPage() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      setStatus("tracking");
+      
+      // We must use a function with setStatus to get the latest state
+      // to decide whether to start the capture process.
+      setStatus(currentStatus => {
+          if (currentStatus === 'starting') {
+              // Initial capture, then the loop is handled inside captureAndProcess
+              captureAndProcess();
+              return "tracking";
+          }
+          // If status changed while we were getting permissions, do nothing.
+          return currentStatus;
+      });
+
       toast({
         title: "Tracking Started",
         description: `Location and camera data will be sent every ${UPDATE_INTERVAL / 1000}s.`,
       });
-
-      // Initial capture, then the loop is handled inside captureAndProcess
-      captureAndProcess();
       
     } catch (err: any) {
       console.error("Permission denied or error starting stream:", err);
@@ -267,7 +280,7 @@ export default function DashboardPage() {
           URL.revokeObjectURL(lastUpdate.imageBlobUrl);
       }
     };
-  }, [stopStreaming, lastUpdate]);
+  }, [stopStreaming, lastUpdate?.imageBlobUrl]);
 
   const handleLogout = async () => {
     handleStopTracking();

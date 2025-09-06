@@ -73,14 +73,14 @@ export default function DashboardPage() {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
   }, []);
 
   const handleStopTracking = useCallback(() => {
     setStatus("stopping");
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
     stopStreaming();
     setStatus("idle");
     toast({
@@ -88,7 +88,7 @@ export default function DashboardPage() {
       description: "Data collection has been paused.",
     });
   }, [stopStreaming, toast]);
-
+  
   const captureAndSend = useCallback(async () => {
     const timestamp = Date.now();
 
@@ -211,6 +211,7 @@ export default function DashboardPage() {
     }
   }, [handleStopTracking, toast, telegramBotToken, telegramChatId]);
 
+
   useEffect(() => {
     if (status === "tracking") {
       // Clear any existing interval before starting a new one
@@ -235,6 +236,7 @@ export default function DashboardPage() {
       }
     };
   }, [status, captureAndSend]);
+
 
   const handleStartTracking = async () => {
     if (!telegramBotToken || !telegramChatId) {
@@ -295,6 +297,9 @@ export default function DashboardPage() {
     // Cleanup on unmount
     return () => {
       stopStreaming();
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+      }
       if (lastUpdate?.imageBlobUrl) {
         URL.revokeObjectURL(lastUpdate.imageBlobUrl);
       }
@@ -467,5 +472,3 @@ export default function DashboardPage() {
     </div>
   );
 }
-
-    

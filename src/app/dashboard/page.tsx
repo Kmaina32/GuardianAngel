@@ -7,7 +7,7 @@ import Image from "next/image";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { auth } from "@/lib/firebase";
-// import { notifyTelegram } from "./actions"; // Bypassing server action for test
+import { notifyTelegram } from "./actions";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,53 +124,30 @@ export default function DashboardPage() {
       }
     }
 
-    // 3. Send data directly to Telegram (INSECURE TEST)
-    try {
-      const timestamp = Date.now();
-      const botToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
-      const chatId = process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID;
-
-      if (!botToken || !chatId) {
-        throw new Error("Telegram configuration missing in .env.local. Make sure to add NEXT_PUBLIC_TELEGRAM_BOT_TOKEN and NEXT_PUBLIC_TELEGRAM_CHAT_ID.");
-      }
-
-      const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
-      const messageText = `TEST - Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
-      
-      const telegramApiUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
-      const response = await fetch(telegramApiUrl, {
-          method: 'POST',
-          headers: {
-              'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-              chat_id: chatId,
-              text: messageText,
-          }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(`Telegram API Error: ${errorData.description}`);
-      }
-
-       setLastUpdate({
-          lat: location.lat,
-          lng: location.lng,
-          timestamp: timestamp,
-          imageUrl: null // Not sending image in this test
+    // 3. Send data to server action
+     try {
+       const result = await notifyTelegram({
+         lat: location.lat,
+         lng: location.lng,
+         timestamp: Date.now(),
+         imageDataUrl: imageDataUrl,
+         userId: user.uid,
        });
 
-       toast({
-         title: "Update Sent (Test)",
-         description: `Location sent directly to Telegram at ${new Date(timestamp).toLocaleTimeString()}`,
-       });
-       
+       if (result.success && result.data) {
+         setLastUpdate(result.data);
+         toast({
+           title: "Update Sent",
+           description: `Data sent to server at ${new Date(result.data.timestamp).toLocaleTimeString()}`,
+         });
+       } else {
+         throw new Error(result.error || "Failed to process update on server.");
+       }
     } catch (err: any) {
-        console.error("Error sending update directly to telegram:", err);
+        console.error("Error sending update to server:", err);
         toast({
           variant: "destructive",
-          title: "Direct Send Error",
+          title: "Server Error",
           description: err.message,
         });
         handleStopTracking();
@@ -348,7 +325,7 @@ export default function DashboardPage() {
                                     className="rounded-md object-cover border"
                                 />
                             ) : (
-                                <span>No photo captured for this test.</span>
+                                <span>No photo captured.</span>
                             )}
                         </div>
                     </>

@@ -40,8 +40,8 @@ This document provides a summary of the errors encountered during the developmen
 
 ### 2.3. `SyntaxError: ... in JSON at position ...`
 
--   **Symptom:** The server would fail to start, crashing with a `SyntaxError` when trying to parse the `FIREBASE_SERVICE_ACCOUNT_KEY` environment variable.
--   **Cause:** The JSON service account key stored in the `.env` file contained special characters and newlines (`\n`) that were not properly escaped. This made the string an invalid JSON object, causing `JSON.parse()` to fail.
+-   **Symptom:** The server would fail to start, crashing with a `SyntaxError` when trying to parse the `FIREBASE_SERVICE_ACCOUNT_KEY` environment variable. This includes errors like `Bad escaped character in string literal` and `Expected property name or '}' in JSON`.
+-   **Cause:** The JSON service account key stored in the `.env` file contained special characters and newlines (`\n`) that were not properly escaped. Storing the raw JSON key as a string in an environment variable is highly error-prone, as shell environments and build tools can misinterpret characters.
 -   **Resolution:** The most robust solution was implemented:
     1.  The multi-line JSON key was encoded into a single-line **Base64 string**.
     2.  This Base64 string was stored in the `.env` file under `FIREBASE_SERVICE_ACCOUNT_KEY_BASE64`.

@@ -1,8 +1,8 @@
 "use server";
 
 import { analyzeImageAndSend } from "@/ai/flows/telegram-image-analysis";
-import { telegramConfig } from "@/config";
-import { db, storage } from "@/lib/firebase";
+import { db } from "@/lib/firebase.server"; // Use server-side firebase
+import { storage } from "@/lib/firebase"; // Keep client-side for some operations if needed
 import { addDoc, collection, doc, getDoc } from "firebase/firestore";
 import { ref, uploadString, getDownloadURL } from "firebase/storage";
 
@@ -26,20 +26,34 @@ interface NotifyResult {
 }
 
 async function getParentTelegramChatId(userId: string): Promise<string | null> {
-    // There isn't a direct link from child to parent in the current structure.
-    // Assuming for now the logged-in user IS the parent for testing,
-    // or that we can find the parent relationship.
-    // Let's check if the current user is a parent.
-    const parentDocRef = doc(db, "parents", userId);
-    const parentDocSnap = await getDoc(parentDocRef);
+    try {
+        const parentDocRef = db.collection("parents").doc(userId);
+        const parentDocSnap = await parentDocRef.get();
 
-    if (parentDocSnap.exists()) {
-        return parentDocSnap.data()?.telegramChatId || null;
+        if (parentDocSnap.exists) {
+            return parentDocSnap.data()?.telegramChatId || null;
+        }
+        
+        // This could happen if a child account is logged in. 
+        // We'll need a way to link children to parents. For now, we'll check the 'children' collection
+        const childDocRef = db.collection("children").doc(userId);
+        const childDocSnap = await childDocRef.get();
+        if (childDocSnap.exists) {
+            const parentId = childDocSnap.data()?.parentId;
+            if (parentId) {
+                const grandParentDocRef = db.collection("parents").doc(parentId);
+                const grandParentDocSnap = await grandParentDocRef.get();
+                if (grandParentDocSnap.exists) {
+                    return grandParentDocSnap.data()?.telegramChatId || null;
+                }
+            }
+        }
+        
+        return null;
+    } catch (error) {
+        console.error("Error getting parent telegram chat ID:", error);
+        return null;
     }
-    
-    // In a real app, you'd have a way to link a child account to a parent account.
-    // For now, we'll return null if the logged-in user isn't a parent.
-    return null;
 }
 
 
@@ -50,26 +64,27 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
     return { success: false, error: "User not authenticated." };
   }
 
-  const telegramBotToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
-  const telegramChatId = await getParentTelegramChatId(userId);
-
-
-  if (!telegramBotToken || !telegramChatId) {
-    console.error("Telegram bot token or chat ID is not configured or could not be found.");
-    return { success: false, error: "Telegram configuration missing on server." };
-  }
-
-  let publicImageUrl: string | null = null;
   try {
+    const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
+    const telegramChatId = await getParentTelegramChatId(userId);
+
+    if (!telegramBotToken || !telegramChatId) {
+      console.error("Telegram bot token or chat ID is not configured or could not be found for user:", userId);
+      return { success: false, error: "Telegram configuration missing on server or user not linked." };
+    }
+
+    let publicImageUrl: string | null = null;
+  
     // 1. Upload Image to Storage if it exists
+    // This still needs the client-initialized storage instance
     if (imageDataUrl) {
       const storageRef = ref(storage, `locations/${userId}/${timestamp}.jpg`);
       const snapshot = await uploadString(storageRef, imageDataUrl, "data_url");
       publicImageUrl = await getDownloadURL(snapshot.ref);
     }
     
-    // 2. Save location data to Firestore
-    await addDoc(collection(db, "locations", userId, "updates"), {
+    // 2. Save location data to Firestore using Admin SDK
+    await db.collection("locations").doc(userId).collection("updates").add({
       lat,
       lng,
       timestamp,
@@ -97,6 +112,7 @@ export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
 
   } catch (error: any) {
     console.error("Error in notifyTelegram server action:", error);
-    return { success: false, error: error.message };
+    // Return a JSON-serializable error object
+    return { success: false, error: error.message || "An unknown error occurred." };
   }
 }

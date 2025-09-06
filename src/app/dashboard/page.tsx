@@ -73,6 +73,9 @@ export default function DashboardPage() {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+        videoRef.current.srcObject = null;
+    }
   }, []);
 
   const handleStopTracking = useCallback(() => {
@@ -99,6 +102,8 @@ export default function DashboardPage() {
         (resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0
           });
         }
       );
@@ -212,24 +217,15 @@ export default function DashboardPage() {
 
 
   useEffect(() => {
-    // This effect manages the interval
     if (status === "tracking") {
-      // Clear any existing interval before starting a new one
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-      // Run once immediately, then start the interval
-      captureAndSend();
       intervalRef.current = setInterval(captureAndSend, UPDATE_INTERVAL);
     } else {
-      // Clear interval if status is not 'tracking'
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
     }
 
-    // Cleanup function to clear interval on unmount or when status changes
     return () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
@@ -255,6 +251,11 @@ export default function DashboardPage() {
     setError(null);
 
     try {
+      // Stop any existing stream before starting a new one
+      if (streamRef.current) {
+        stopStreaming();
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
         audio: false,
@@ -264,6 +265,10 @@ export default function DashboardPage() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
+      
+      // Perform the first capture immediately
+      await captureAndSend();
+
       setStatus("tracking");
       toast({
         title: "Tracking Started",
@@ -307,7 +312,9 @@ export default function DashboardPage() {
   }, [stopStreaming, lastUpdate?.imageBlobUrl]);
 
   const handleLogout = async () => {
-    handleStopTracking();
+    if (status === 'tracking') {
+      handleStopTracking();
+    }
     await auth.signOut();
     router.push("/");
   };
@@ -472,4 +479,3 @@ export default function DashboardPage() {
     </div>
   );
 }
-

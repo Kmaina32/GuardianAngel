@@ -146,32 +146,30 @@ const analyzeImageAndSendFlow = ai.defineFlow(
         return {sent: true};
     }
 
-    const analysisResult = await analyzeImagePrompt(input);
+    const {output: analysis} = await analyzeImagePrompt(input);
 
-    if (analysisResult.output === 'ALARM') {
+    if (analysis === 'ALARM') {
       await sendMessage({
         telegramBotToken: telegramBotToken,
         telegramChatId: telegramChatId,
-        text: `ALARM: ${messageText} - Image contains potentially alarming content. Please check immediately.`,
+        text: `🚨 ALARM 🚨\n${messageText}\nImage contains potentially alarming content. Please check immediately.`,
       });
-      await sendPhoto({
-        telegramBotToken: telegramBotToken,
-        telegramChatId: telegramChatId,
-        photoUrl: imageUrl,
-      });
-      return {sent: true};
     } else {
+      // For SAFE images, send the standard message
       await sendMessage({
-        telegramBotToken: telegramBotToken,
-        telegramChatId: telegramChatId,
+        telegramBotToken,
+        telegramChatId,
         text: messageText,
       });
-      await sendPhoto({
-        telegramBotToken: telegramBotToken,
-        telegramChatId: telegramChatId,
-        photoUrl: imageUrl,
-      });
-      return {sent: true};
     }
+
+    // Send the photo regardless of the analysis result (as long as there is an image)
+    await sendPhoto({
+      telegramBotToken: telegramBotToken,
+      telegramChatId: telegramChatId,
+      photoUrl: imageUrl,
+    });
+
+    return {sent: true};
   }
 );

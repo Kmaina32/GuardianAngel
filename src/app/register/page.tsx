@@ -30,14 +30,13 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, ShieldCheck, UserPlus } from "lucide-react";
+import { Loader2, UserPlus } from "lucide-react";
 
 const registerSchema = z.object({
   email: z.string().email({ message: "Invalid email address." }),
   password: z
     .string()
     .min(6, { message: "Password must be at least 6 characters." }),
-  telegramChatId: z.string().min(1, { message: "Telegram Chat ID is required." }),
 });
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
@@ -52,7 +51,6 @@ export default function RegisterPage() {
     defaultValues: {
       email: "",
       password: "",
-      telegramChatId: "",
     },
   });
 
@@ -67,10 +65,9 @@ export default function RegisterPage() {
       );
       const user = userCredential.user;
 
-      // 2. Save parent info (including Telegram ID) to Firestore
+      // 2. Save parent info to Firestore
       await setDoc(doc(db, "parents", user.uid), {
         email: user.email,
-        telegramChatId: data.telegramChatId,
       });
 
       toast({
@@ -133,26 +130,6 @@ export default function RegisterPage() {
                         disabled={loading}
                       />
                     </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-               <FormField
-                control={form.control}
-                name="telegramChatId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Telegram Chat ID</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Your personal Telegram Chat ID"
-                        {...field}
-                        disabled={loading}
-                      />
-                    </FormControl>
-                     <FormDescription>
-                      You can get this from a bot like @userinfobot.
-                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

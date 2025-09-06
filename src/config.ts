@@ -15,6 +15,6 @@ export const firebaseConfig = {
 // You need to create a bot on Telegram and get the token.
 // The chat ID is the ID of the chat where you want to receive notifications.
 export const telegramConfig = {
-  botToken: process.env.TELEGRAM_BOT_TOKEN,
-  chatId: process.env.TELEGRAM_CHAT_ID,
+  botToken: process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN,
+  chatId: process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID,
 };

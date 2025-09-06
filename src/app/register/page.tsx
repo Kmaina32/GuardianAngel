@@ -156,7 +156,7 @@ export default function RegisterPage() {
         </Link>
         </p>
          <p>
-            <Link href="/PROJECT_HELP.md" className="flex items-center justify-center gap-2 font-semibold text-primary hover:underline">
+            <Link href="/project-help" className="flex items-center justify-center gap-2 font-semibold text-primary hover:underline">
               <LifeBuoy className="w-4 h-4" />
               Project Help & Documentation
             </Link>

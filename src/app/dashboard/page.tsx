@@ -32,7 +32,7 @@ interface LastUpdate {
   imageBlobUrl: string | null; // Use a blob URL for local preview
 }
 
-const UPDATE_INTERVAL = 15000; // 15 seconds
+const UPDATE_INTERVAL = 5000; // 5 seconds
 
 // Helper to convert data URI to Blob
 const dataURItoBlob = (dataURI: string) => {
@@ -95,6 +95,7 @@ export default function DashboardPage() {
 
   const captureAndProcess = useCallback(async () => {
     if (!user) return;
+    if (status !== 'tracking' && status !== 'starting') return;
     const timestamp = Date.now();
 
     // 1. Get Location
@@ -153,45 +154,49 @@ export default function DashboardPage() {
             title: "Configuration Error",
             description: "Telegram credentials are not configured.",
         });
-    } else {
-        try {
-            const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
-            const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
+        handleStopTracking();
+        return;
+    } 
 
-            // Send the text message
-            await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
-            });
+    try {
+        const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
+        const messageText = `Location update: ${new Date(timestamp).toLocaleString()}\nCoordinates: ${locationLink}`;
 
-            // Send the photo if it exists
-            if (imageBlob) {
-                const formData = new FormData();
-                formData.append("chat_id", telegramChatId);
-                formData.append("photo", imageBlob, "photo.jpg");
-                await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
-                    method: "POST",
-                    body: formData,
-                });
-            }
-            
-            setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
-            toast({
-                title: "Update Sent to Telegram",
-                description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
-            });
+        // Send the text message
+        await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: telegramChatId, text: messageText }),
+        });
 
-        } catch(err: any) {
-            console.error("Error sending update to Telegram:", err);
-            toast({
-                variant: "destructive",
-                title: "Telegram Error",
-                description: "Failed to send update. Check console for details.",
+        // Send the photo if it exists
+        if (imageBlob) {
+            const formData = new FormData();
+            formData.append("chat_id", telegramChatId);
+            formData.append("photo", imageBlob, "photo.jpg");
+            await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendPhoto`, {
+                method: "POST",
+                body: formData,
             });
-            setError("Failed to send update to Telegram.");
-            setStatus("error");
         }
+        
+        setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
+        toast({
+            title: "Update Sent to Telegram",
+            description: `Data sent at ${new Date(timestamp).toLocaleTimeString()}`,
+        });
+
+    } catch(err: any) {
+        console.error("Error sending update to Telegram:", err);
+        toast({
+            variant: "destructive",
+            title: "Telegram Error",
+            description: "Failed to send update. Check console for details.",
+        });
+        setError("Failed to send update to Telegram.");
+        setStatus("error");
+        handleStopTracking(); // Stop on error
+        return;
     }
 
 
@@ -233,7 +238,7 @@ export default function DashboardPage() {
         description: `Location and camera data will be sent every ${UPDATE_INTERVAL / 1000}s.`,
       });
 
-      // Initial capture, then set interval
+      // Initial capture, then the loop is handled inside captureAndProcess
       captureAndProcess();
       
     } catch (err: any) {

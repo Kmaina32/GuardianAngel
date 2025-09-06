@@ -16,5 +16,4 @@ export const firebaseConfig = {
 // The chat ID is the ID of the chat where you want to receive notifications.
 export const telegramConfig = {
   botToken: process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN,
-  chatId: process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID,
 };

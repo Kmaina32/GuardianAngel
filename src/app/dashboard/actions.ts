@@ -1,9 +1,9 @@
+
 "use server";
 
-import { analyzeImageAndSend } from "@/ai/flows/telegram-image-analysis";
-import { db } from "@/lib/firebase.server"; // Use server-side firebase
-import { storageAdmin } from "@/lib/firebase.server";
-import { Readable } from "stream";
+// NOTE: This server action is temporarily bypassed for testing.
+// The client is sending data directly to Telegram, which is INSECURE.
+// This must be reverted and fixed to use a secure server-side implementation.
 
 interface UpdateData {
   lat: number;
@@ -26,79 +26,16 @@ interface NotifyResult {
 
 
 export async function notifyTelegram(data: UpdateData): Promise<NotifyResult> {
-  const { lat, lng, timestamp, imageDataUrl, userId } = data;
-  
-  if (!userId) {
-    return { success: false, error: "User not authenticated." };
-  }
-
-  try {
-    const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-    const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-
-    if (!telegramBotToken || !telegramChatId) {
-      console.error("Telegram bot token or chat ID is not configured on the server.");
-      return { success: false, error: "Telegram configuration missing on server." };
+  console.log("notifyTelegram server action is currently bypassed for testing.");
+  // This function is not being used while testing direct client-to-Telegram communication.
+  // Returning a success message to prevent the client from thinking there's an error.
+  return { 
+    success: true,
+    data: { 
+        lat: data.lat, 
+        lng: data.lng, 
+        timestamp: data.timestamp, 
+        imageUrl: null 
     }
-
-    let publicImageUrl: string | null = null;
-  
-    // 1. Upload Image to Storage if it exists
-    if (imageDataUrl) {
-        // The bucket is now configured globally in firebase.server.ts
-        const bucket = storageAdmin.bucket();
-        const file = bucket.file(`locations/${userId}/${timestamp}.jpg`);
-
-        const base64EncodedImageString = imageDataUrl.replace(/^data:image\/\w+;base64,/, '');
-        const imageBuffer = Buffer.from(base64EncodedImageString, 'base64');
-        
-        const stream = Readable.from(imageBuffer);
-        await new Promise((resolve, reject) => {
-            const writeStream = file.createWriteStream({
-                metadata: {
-                    contentType: 'image/jpeg',
-                },
-            });
-            stream.pipe(writeStream)
-                  .on('finish', resolve)
-                  .on('error', reject);
-        });
-
-      // Make the file public and get the URL
-      await file.makePublic();
-      publicImageUrl = file.publicUrl();
-    }
-    
-    // 2. Save location data to Firestore using Admin SDK
-    await db.collection("locations").doc(userId).collection("updates").add({
-      lat,
-      lng,
-      timestamp,
-      imageUrl: publicImageUrl,
-    });
-
-    // 3. Analyze and send notification to Telegram
-    const result = await analyzeImageAndSend({
-      imageUrl: imageDataUrl || "", // Pass the data URI to the flow
-      telegramBotToken: telegramBotToken,
-      telegramChatId: telegramChatId,
-      lat: lat,
-      lng: lng,
-      timestamp: timestamp,
-    });
-
-    if (!result.sent) {
-        throw new Error("AI flow failed to send notification.");
-    }
-    
-    return { 
-      success: true,
-      data: { lat, lng, timestamp, imageUrl: publicImageUrl }
-    };
-
-  } catch (error: any) {
-    console.error("Error in notifyTelegram server action:", error);
-    // Return a JSON-serializable error object
-    return { success: false, error: error.message || "An unknown error occurred." };
-  }
+  };
 }

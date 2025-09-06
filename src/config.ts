@@ -12,9 +12,3 @@ export const firebaseConfig = {
   messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
-
-// Server-side Keys (NEVER expose in the browser)
-// These should be in a .env file that is NOT checked into source control
-export const telegramConfig = {
-  botToken: process.env.TELEGRAM_BOT_TOKEN,
-};

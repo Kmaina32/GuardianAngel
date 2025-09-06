@@ -60,6 +60,9 @@ export default function DashboardPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const statusRef = useRef<Status>(status);
+  statusRef.current = status;
+
 
   // Ensure env variables are loaded client-side
   const telegramBotToken = process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
@@ -94,8 +97,13 @@ export default function DashboardPage() {
   }, [stopStreaming, toast]);
 
   const captureAndProcess = useCallback(async () => {
+    // This function will schedule itself, but we add a guard
+    // to ensure it doesn't run if the status is not 'tracking'.
+    // This is important for when stop is clicked.
+    if (statusRef.current !== 'tracking') {
+        return;
+    }
     if (!user) return;
-    // Do not check status here, allow one last run if stopping
     const timestamp = Date.now();
 
     // 1. Get Location
@@ -156,7 +164,7 @@ export default function DashboardPage() {
         });
         handleStopTracking();
         return;
-    } 
+    }
 
     try {
         const locationLink = `https://maps.google.com/?q=${location.lat},${location.lng}`;
@@ -183,7 +191,7 @@ export default function DashboardPage() {
              const photoResult = await photoResponse.json();
              if (!photoResult.ok) throw new Error(photoResult.description || "Failed to send photo");
         }
-        
+
         setLastUpdate({ lat: location.lat, lng: location.lng, timestamp, imageBlobUrl });
         toast({
             title: "Update Sent to Telegram",
@@ -198,19 +206,18 @@ export default function DashboardPage() {
             description: err.message || "Failed to send update. Check console for details.",
         });
         setError("Failed to send update to Telegram.");
-        setStatus("error");
         handleStopTracking(); // Stop on error
         return;
     }
 
 
     // 4. Schedule next capture ONLY if still tracking
-    if (status === 'tracking') {
+    if (statusRef.current === 'tracking') {
         timeoutRef.current = setTimeout(captureAndProcess, UPDATE_INTERVAL);
     }
 
-  }, [user, toast, handleStopTracking, telegramBotToken, telegramChatId, status]);
-  
+  }, [user, toast, handleStopTracking, telegramBotToken, telegramChatId]);
+
   const handleStartTracking = async () => {
     if (!telegramBotToken || !telegramChatId) {
         toast({
@@ -222,7 +229,7 @@ export default function DashboardPage() {
         setStatus("error");
         return;
     }
-    
+
     setStatus("starting");
     setError(null);
     try {
@@ -236,24 +243,16 @@ export default function DashboardPage() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      
-      // We must use a function with setStatus to get the latest state
-      // to decide whether to start the capture process.
-      setStatus(currentStatus => {
-          if (currentStatus === 'starting') {
-              // Initial capture, then the loop is handled inside captureAndProcess
-              captureAndProcess();
-              return "tracking";
-          }
-          // If status changed while we were getting permissions, do nothing.
-          return currentStatus;
-      });
+
+      setStatus("tracking");
+      // Initial capture, then the loop is handled inside captureAndProcess
+      captureAndProcess();
 
       toast({
         title: "Tracking Started",
         description: `Location and camera data will be sent every ${UPDATE_INTERVAL / 1000}s.`,
       });
-      
+
     } catch (err: any) {
       console.error("Permission denied or error starting stream:", err);
       let errorMessage = "Could not start tracking. ";
@@ -274,6 +273,7 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    // Cleanup on unmount
     return () => {
       stopStreaming();
       if(lastUpdate?.imageBlobUrl) {
@@ -370,7 +370,7 @@ export default function DashboardPage() {
               </div>
             )}
           </Card>
-          
+
           {/* Hidden video and canvas elements for capturing frames */}
           <video ref={videoRef} playsInline autoPlay muted className="hidden"></video>
           <canvas ref={canvasRef} className="hidden"></canvas>
@@ -395,7 +395,7 @@ export default function DashboardPage() {
                         <div className="flex items-start gap-3">
                             <Camera className="w-5 h-5 text-muted-foreground mt-1"/>
                             {lastUpdate.imageBlobUrl ? (
-                                <Image 
+                                <Image
                                     src={lastUpdate.imageBlobUrl}
                                     alt="Last captured photo"
                                     width={160}
@@ -418,3 +418,5 @@ export default function DashboardPage() {
     </div>
   );
 }
+
+    
